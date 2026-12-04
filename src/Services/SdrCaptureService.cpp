@@ -1,3 +1,5 @@
+#include <sdkconfig.h>
+#if CONFIG_IDF_TARGET_ESP32S3 // SDR capture needs the ESP32-S3's 2.4 GHz radio
 // SPDX-License-Identifier: MIT
 #include "SdrCaptureService.h"
 
@@ -348,3 +350,5 @@ SdrCaptureService::Capture SdrCaptureService::capture(uint32_t centerFrequencyMH
 const volatile uint32_t* SdrCaptureService::samples() const {
     return ready && BootMemoryManager::isSdrBankReserved() ? reinterpret_cast<const volatile uint32_t*>(bankStart) : nullptr;
 }
+
+#endif // CONFIG_IDF_TARGET_ESP32S3

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <sdkconfig.h>
+
 #include "Interfaces/ITerminalView.h"
 #include "Interfaces/IInput.h"
 #include "Interfaces/IUtilityService.h"
@@ -53,7 +55,9 @@ private:
         " USB IR Toy / LIRC",
         " SubGHz CDC CC1101",
         " Bit Bang IO/SPI/I2C",
+#if CONFIG_IDF_TARGET_ESP32S3
         " ESP-SDR Raw 2.4GHz",
+#endif
         " Exit"
     };
     inline static constexpr size_t actionsCount = sizeof(actions) / sizeof(actions[0]);

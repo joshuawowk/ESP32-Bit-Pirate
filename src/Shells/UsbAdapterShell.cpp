@@ -54,10 +54,12 @@ void UsbAdapterShell::run() {
         rebootBpio2();
         return;
     }
+#if CONFIG_IDF_TARGET_ESP32S3
     if (choice == 8) {
         rebootSdrCdc();
         return;
     }
+#endif
     
     terminalView.println("Exiting USB adapters...\n");
 }

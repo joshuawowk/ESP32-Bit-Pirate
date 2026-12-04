@@ -1,3 +1,5 @@
+#include <sdkconfig.h>
+#if CONFIG_IDF_TARGET_ESP32S3 // SDR capture needs the ESP32-S3's 2.4 GHz radio
 #include "SdrCdcAdapter.h"
 
 #include "Services/SdrCaptureService.h"
@@ -717,3 +719,5 @@ void SdrCdcAdapter::run(IInput& input, IHostSerial& hostSerial) {
     Session session(input, hostSerial);
     session.run();
 }
+
+#endif // CONFIG_IDF_TARGET_ESP32S3

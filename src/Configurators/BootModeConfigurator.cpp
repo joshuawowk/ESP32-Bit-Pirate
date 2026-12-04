@@ -1,3 +1,4 @@
+#include <sdkconfig.h>
 #include "Configurators/BootModeConfigurator.h"
 #include "States/GlobalState.h"
 #include "Adapters/SdrCdcAdapter.h"
@@ -218,11 +219,13 @@ bool BootModeConfigurator::configure() {
     ESP_ERROR_CHECK(BootMemoryManager::validateBootMode(mode));
 
     switch (mode) {
+#if CONFIG_IDF_TARGET_ESP32S3
         case OneShotBootMode::SdrCdc:
             deviceView.adapterMode("ESP32-S3 SDR", "USB CDC baud 115200",
                                    {"2.2 to 2.8 GHz", "exp 100MHz-6GHz", "2.4 GHz radio", "raw I/Q"});
             SdrCdcAdapter::run(deviceInput, hostSerial);
             return true;
+#endif
         case OneShotBootMode::UsbUartBridge:
             showOneShotBootMode(mode, usbUartBridgeConfig, flashromSerprogConfig, busPirateAvrdudeConfig, bpio2Config, sumpLogicAnalyzerConfig, openOcdBusPirateConfig, infraredToyConfig, subGhzRawCdcConfig);
             UsbUartBridgeAdapter::run(usbUartBridgeConfig, deviceInput, hostSerial);

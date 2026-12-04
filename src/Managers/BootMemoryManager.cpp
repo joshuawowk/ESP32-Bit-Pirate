@@ -6,9 +6,7 @@
 #include <nvs.h>
 #include <soc/soc.h>
 
-#if !CONFIG_IDF_TARGET_ESP32S3
-#error The boot memory pool requires ESP32-S3.
-#endif
+#if CONFIG_IDF_TARGET_ESP32S3
 
 extern "C" {
 extern uint8_t _heap_start[];
@@ -90,3 +88,20 @@ esp_err_t BootMemoryManager::validateBootMode(OneShotBootMode mode) {
 bool BootMemoryManager::isSdrBankReserved() {
     return poolState == PoolState::SdrHeap;
 }
+
+#else // Not an ESP32-S3 (the Tab5's ESP32-P4): no SDR bank, so the heap stays as IDF set it up.
+
+esp_err_t BootMemoryManager::initialize() {
+    return ESP_OK;
+}
+
+esp_err_t BootMemoryManager::validateBootMode(OneShotBootMode mode) {
+    (void)mode;
+    return ESP_OK;  // SdrCdc is never offered here; BootModeConfigurator skips it
+}
+
+bool BootMemoryManager::isSdrBankReserved() {
+    return false;
+}
+
+#endif
