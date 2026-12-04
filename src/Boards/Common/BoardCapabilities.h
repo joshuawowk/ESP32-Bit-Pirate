@@ -11,7 +11,10 @@
 // Reachable from anywhere via the -Isrc/Boards/Common include root.
 // -----------------------------------------------------------------------------
 
+// Host builds (the native unit tests) have no SoC header: every capability is then 0.
+#if __has_include("soc/soc_caps.h")
 #include "soc/soc_caps.h"
+#endif
 
 // --- Native Bluetooth / BLE controller on the main SoC ---
 // S3: SOC_BT_SUPPORTED == 1. P4: absent/0 (no on-die radio). The Arduino BLE
