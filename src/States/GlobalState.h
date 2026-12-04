@@ -12,7 +12,7 @@
 class GlobalState {
 private:
     // Version
-    static constexpr const char* version = "1.7";
+    static constexpr const char* version = "1.8";
 
     //Pin in use
     std::vector<uint8_t> protectedPins;
@@ -38,9 +38,9 @@ private:
     static constexpr const char* apPassword = "readytoboard";
 
     // NVS
-    static constexpr const char* nvsNamespace = "wifi_settings";
     static constexpr const char* nvsSsidField = "ssid";
     static constexpr const char* nvsPasswordField = "pass";
+    static constexpr const char* nvsHostnameField = "hostname";
 
     // Terminal Web UI
     std::string terminalIp = "0.0.0.0";
@@ -499,10 +499,10 @@ public:
     size_t getFileCacheLimit() const { return fileCacheLimit; }
 
     // NVS
-    const char* getNvsNamespace() const { return nvsNamespace; }
     const char* getNvsPasswordField() const { return nvsPasswordField; }
-
     const char* getNvsSsidField() const { return nvsSsidField; }
+
+    const char* getNvsHostnameField() const { return nvsHostnameField; }
 
     // Protected
     const std::vector<uint8_t>& getProtectedPins() const {

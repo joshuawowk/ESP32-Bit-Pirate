@@ -10,6 +10,15 @@ namespace arg_transformer_tests {
 
 ArgTransformer transformer;
 
+void test_hostname_validation() {
+    TEST_ASSERT_TRUE(transformer.isValidHostname("Bit-Pirate-01"));
+    TEST_ASSERT_TRUE(transformer.isValidHostname("a"));
+    TEST_ASSERT_TRUE(transformer.isValidHostname(std::string(31, 'a')));
+    for (const auto& name : std::vector<std::string>{"", "-pirate", "pirate-", "a_b", "a.b", "a b", "a\tb", std::string(32, 'a'), std::string("a\0b", 3), "caf\xC3\xA9"}) {
+        TEST_ASSERT_FALSE_MESSAGE(transformer.isValidHostname(name), name.c_str());
+    }
+}
+
 void test_parse_byte_list_parses_decimal_and_hex_values() {
     const auto actual = transformer.parseByteList("10 0x2A 64");
     const uint8_t expected[] = {10, 42, 64};
@@ -276,10 +285,31 @@ void test_pattern_parser_rejects_empty_and_malformed_hex_patterns() {
     TEST_ASSERT_FALSE(transformer.parsePattern("hex{}", text, bytes, mask, isHex));
 }
 
+
+void test_unsigned_parser_checks_range_before_conversion() {
+    ArgTransformer parser;
+    uint32_t result = 42;
+    for (const char* value : {"", "-1", "+1", "1.5", "1x", "0x", "0x100000000", "4294967296", "999999999999999999999", " 1", "1 "}) {
+        TEST_ASSERT_FALSE_MESSAGE(parser.parseUnsigned(value, result, 0, UINT32_MAX), value);
+        TEST_ASSERT_EQUAL_UINT32(42, result);
+    }
+    TEST_ASSERT_TRUE(parser.parseUnsigned("4294967295", result, 0, UINT32_MAX));
+    TEST_ASSERT_EQUAL_UINT32(UINT32_MAX, result);
+    TEST_ASSERT_TRUE(parser.parseUnsigned("0XFF", result, 0, 255));
+    TEST_ASSERT_EQUAL_UINT32(255, result);
+    TEST_ASSERT_FALSE(parser.parseUnsigned("256", result, 0, 255));
+    TEST_ASSERT_FALSE(parser.parseUnsigned("0", result, 1, 100));
+    TEST_ASSERT_TRUE(parser.parseUnsigned("010", result, 0, 100));
+    TEST_ASSERT_EQUAL_UINT32(10, result);
+}
+
 }  // namespace arg_transformer_tests
 
 void runArgTransformerTests() {
     using namespace arg_transformer_tests;
+    RUN_TEST(test_unsigned_parser_checks_range_before_conversion);
+
+    RUN_TEST(test_hostname_validation);
     RUN_TEST(test_parse_byte_list_parses_decimal_and_hex_values);
     RUN_TEST(test_parse_byte_list_accepts_all_spellings_of_255);
     RUN_TEST(test_parse_byte_list_returns_empty_vector_for_empty_input);

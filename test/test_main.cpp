@@ -1,6 +1,8 @@
 #include <unity.h>
+#include "Vendors/FakeGpio.h"
+#include "../src/Services/PinService.cpp"
 
-#include "Vendors/FakeI2cSniffer.h"
+#include "Services/FakeI2cSnifferService.h"
 #include "States/TestGlobalState.h"
 
 // Production units exercised by the native test runner.
@@ -10,6 +12,8 @@
 #include "../src/Transformers/PinoutTransformer.cpp"
 #include "../src/Transformers/AtTransformer.cpp"
 #include "../src/Transformers/InfraredRemoteTransformer.cpp"
+#include "../src/Transformers/InfraredLabTransformer.cpp"
+#include "../src/Vendors/MakeHex.cpp"
 #include "../src/Transformers/Bpio2Transformer.cpp"
 #include "../src/Transformers/LoRaTransformer.cpp"
 #include "../src/Transformers/SubGhzTransformer.cpp"
@@ -18,6 +22,7 @@
 #include "../src/Transformers/WebRequestTransformer.cpp"
 #include "../src/Analyzers/BinaryAnalyzer.cpp"
 #include "../src/Analyzers/PinAnalyzer.cpp"
+#include "../src/Analyzers/I2cFrequencyAnalyzer.cpp"
 #include "../src/Analyzers/SubGhzAnalyzer.cpp"
 #include "../src/Managers/AliasManager.cpp"
 #include "../src/Managers/CommandHistoryManager.cpp"
@@ -56,12 +61,15 @@
 #include "../src/Controllers/UtilityController.cpp"
 
 // Test suites.
+#include "Services/test_PinService.cpp"
 #include "Transformers/test_ArgTransformer.cpp"
 #include "Transformers/test_TerminalCommandTransformer.cpp"
 #include "Transformers/test_InstructionTransformer.cpp"
 #include "Transformers/test_PinoutTransformer.cpp"
 #include "Transformers/test_AtTransformer.cpp"
 #include "Transformers/test_InfraredRemoteTransformer.cpp"
+#include "Transformers/test_InfraredLabTransformer.cpp"
+#include "Vendors/test_MakeHex.cpp"
 #include "Transformers/test_Bpio2Transformer.cpp"
 #include "Transformers/test_LoRaTransformer.cpp"
 #include "Transformers/test_SubGhzTransformer.cpp"
@@ -77,6 +85,7 @@
 #include "Enums/test_InfraredProtocolEnum.cpp"
 #include "Analyzers/test_BinaryAnalyzer.cpp"
 #include "Analyzers/test_PinAnalyzer.cpp"
+#include "Analyzers/test_I2cFrequencyAnalyzer.cpp"
 #include "Analyzers/test_SubGhzAnalyzer.cpp"
 #include "Selectors/test_HorizontalSelector.cpp"
 #include "Managers/test_AliasManager.cpp"
@@ -120,12 +129,15 @@ void tearDown() {}
 
 int main(int, char**) {
     UNITY_BEGIN();
+    runPinServiceTests();
     runArgTransformerTests();
     runTerminalCommandTransformerTests();
     runInstructionTransformerTests();
     runPinoutTransformerTests();
     runAtTransformerTests();
     runInfraredRemoteTransformerTests();
+    runInfraredLabTransformerTests();
+    runMakeHexTests();
     runBpio2TransformerTests();
     runLoRaTransformerTests();
     runSubGhzTransformerTests();
@@ -141,6 +153,7 @@ int main(int, char**) {
     runInfraredProtocolEnumTests();
     runBinaryAnalyzerTests();
     runPinAnalyzerTests();
+    runI2cFrequencyAnalyzerTests();
     runSubGhzAnalyzerTests();
     runHorizontalSelectorTests();
     runAliasManagerTests();

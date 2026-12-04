@@ -75,11 +75,13 @@ void UtilityController::handleCommand(const TerminalCommand& cmd) {
     else if (cmd.getRoot() == "P")                                               handleEnablePullups();
     else if (cmd.getRoot() == "p")                                               handleDisablePullups();
     else if (cmd.getRoot() == "logic")                                           handleLogicAnalyzer(cmd);
+    else if (cmd.getRoot() == "logiccap")                                        handleLogicCap(cmd);
     else if (cmd.getRoot() == "analogic")                                        handleAnalogic(cmd);
     else if (cmd.getRoot() == "system" || cmd.getRoot() == "sys")                handleSystem();
     else if (cmd.getRoot() == "guide")                                           handleGuide();
     else if (cmd.getRoot() == "man")                                             handleGuide();
     else if (cmd.getRoot() == "wizard")                                          handleWizard(cmd);
+    else if (cmd.getRoot() == "wizreport")                                       handleWizreport(cmd);
     else if (cmd.getRoot() == "hex" || cmd.getRoot() == "dec")                   handleHex(cmd);
     else if (cmd.getRoot() == "profile")                                         handleProfile();
     else if (cmd.getRoot() == "listen")                                          handleListen(cmd);
@@ -172,39 +174,39 @@ void UtilityController::handleDisablePullups() {
     auto mode = state.getCurrentMode();
     switch (mode) {
         case ModeEnum::SPI:
-            pinService.setInput(state.getSpiMISOPin());
+            pinService.setPullMode(state.getSpiMISOPin(), IPinService::NOPULL);
             terminalView.println("SPI: Pull-ups disabled on MISO");
             break;
 
         case ModeEnum::I2C:
-            pinService.setInput(state.getI2cSdaPin());
-            pinService.setInput(state.getI2cSclPin());
+            pinService.setPullMode(state.getI2cSdaPin(), IPinService::NOPULL);
+            pinService.setPullMode(state.getI2cSclPin(), IPinService::NOPULL);
             terminalView.println("I2C: Pull-ups disabled on SDA, SCL.");
             break;
 
         case ModeEnum::OneWire:
-            pinService.setInput(state.getOneWirePin());
+            pinService.setPullMode(state.getOneWirePin(), IPinService::NOPULL);
             terminalView.println("1-Wire: Pull-up disabled on DQ.");
             break;
 
         case ModeEnum::UART:
-            pinService.setInput(state.getUartRxPin());
+            pinService.setPullMode(state.getUartRxPin(), IPinService::NOPULL);
             terminalView.println("UART: Pull-ups disabled on RX.");
             break;
 
         case ModeEnum::HDUART:
-            pinService.setInput(state.getHdUartPin());
+            pinService.setPullMode(state.getHdUartPin(), IPinService::NOPULL);
             terminalView.println("HDUART: Pull-up disabled on IO pin.");
             break;
 
         case ModeEnum::TwoWire:
-            pinService.setInput(state.getTwoWireIoPin());
+            pinService.setPullMode(state.getTwoWireIoPin(), IPinService::NOPULL);
             terminalView.println("2-WIRE: Pull-up disabled on DATA pin.");
             break;
 
         case ModeEnum::JTAG:
             for (auto pin : state.getJtagScanPins()) {
-                pinService.setInput(pin);
+                pinService.setPullMode(pin, IPinService::NOPULL);
             }
             terminalView.println("JTAG: Pull-ups disabled on all scan pins.");
             break;
@@ -222,40 +224,39 @@ void UtilityController::handleEnablePullups() {
     auto mode = state.getCurrentMode();
     switch (mode) {
         case ModeEnum::SPI:
-            pinService.setInput(state.getSpiMISOPin());
-            pinService.setInputPullup(state.getSpiMISOPin());
+            pinService.setPullMode(state.getSpiMISOPin(), IPinService::PULL_UP);
             terminalView.println("SPI: Pull-up enabled on MISO.");
             break;
 
         case ModeEnum::I2C:
-            pinService.setInputPullup(state.getI2cSdaPin());
-            pinService.setInputPullup(state.getI2cSclPin());
+            pinService.setPullMode(state.getI2cSdaPin(), IPinService::PULL_UP);
+            pinService.setPullMode(state.getI2cSclPin(), IPinService::PULL_UP);
             terminalView.println("I2C: Pull-ups enabled on SDA, SCL.");
             break;
 
         case ModeEnum::OneWire:
-            pinService.setInputPullup(state.getOneWirePin());
+            pinService.setPullMode(state.getOneWirePin(), IPinService::PULL_UP);
             terminalView.println("1-Wire: Pull-up enabled on DQ.");
             break;
 
         case ModeEnum::UART:
-            pinService.setInputPullup(state.getUartRxPin());
+            pinService.setPullMode(state.getUartRxPin(), IPinService::PULL_UP);
             terminalView.println("UART: Pull-up enabled on RX.");
             break;
 
         case ModeEnum::HDUART:
-            pinService.setInputPullup(state.getHdUartPin());
+            pinService.setPullMode(state.getHdUartPin(), IPinService::PULL_UP);
             terminalView.println("HDUART: Pull-up enabled on IO pin.");
             break;
 
         case ModeEnum::TwoWire:
-            pinService.setInputPullup(state.getTwoWireIoPin());
+            pinService.setPullMode(state.getTwoWireIoPin(), IPinService::PULL_UP);
             terminalView.println("2-WIRE: Pull-up enabled on DATA pin.");
             break;
 
         case ModeEnum::JTAG:
             for (auto pin : state.getJtagScanPins()) {
-                pinService.setInputPullup(pin);
+                pinService.setPullMode(pin, IPinService::PULL_UP);
             }
             terminalView.println("JTAG: Pull-ups enabled on all scan pins.");
             break;
@@ -493,7 +494,10 @@ void UtilityController::handleWizard(const TerminalCommand& cmd) {
     }
 
     terminalView.println("\nWizard: Please wait, analyzing GPIO " + std::to_string(pin) + "... Press [ENTER] to stop.\n");
-    pinAnalyzer.begin(pin);
+    if (!pinAnalyzer.begin(pin)) {
+        terminalView.println("Wizard: Not enough memory for capture.");
+        return;
+    }
     const bool doPullTest = false; // TODO: add argument to enable pull test if needed
 
     while (true) {
@@ -520,6 +524,103 @@ void UtilityController::handleWizard(const TerminalCommand& cmd) {
 
     // Cleanup buffers
     pinAnalyzer.end();
+}
+
+/*
+Wizreport (bounded non-interactive PinAnalyzer report)
+*/
+void UtilityController::handleWizreport(const TerminalCommand& cmd) {
+    uint32_t pinNumber = 0;
+    uint32_t durationMs = 2000;
+    const auto args = argTransformer.splitArgs(cmd.getArgs());
+    if (!argTransformer.parseUnsigned(cmd.getSubcommand(), pinNumber, 0, 48) ||
+        args.size() > 1 ||
+        (!args.empty() && !argTransformer.parseUnsigned(args[0], durationMs, 1, 8000))) {
+        terminalView.println("Usage: wizreport <gpio> [duration_ms]");
+        terminalView.println("Error: gpio must be 0..48; duration_ms must be 1..8000 (default 2000).");
+        return;
+    }
+    const uint8_t pin = static_cast<uint8_t>(pinNumber);
+    if (!validateCapturePin(pin, "Wizreport")) return;
+
+    terminalView.println("Wizreport: Analyzing GPIO " + std::to_string(pin) +
+                         " for " + std::to_string(durationMs) + " ms...");
+
+    const bool inputWasEnabled = pinService.setInputEnabled(pin, true);
+    if (!pinAnalyzer.begin(pin, false)) {
+        pinService.setInputEnabled(pin, inputWasEnabled);
+        terminalView.println("Wizreport: Not enough memory for capture.");
+        return;
+    }
+    const uint32_t startMs = utilityService.nowMs();
+    uint32_t rounds = 0;
+    while (utilityService.nowMs() - startMs < durationMs) {
+        for (int i = 0; i < 256; i++) {
+            pinAnalyzer.sample();
+        }
+        if ((++rounds & 0x3F) == 0) {
+            utilityService.sleepMs(1);
+        }
+    }
+
+    auto report = pinAnalyzer.buildReport(false);
+    terminalView.print(pinAnalyzer.formatWizardReport(pin, report));
+    terminalView.println("Wizreport: Software polling; short pulses may be missed.");
+    pinAnalyzer.end();
+    pinService.setInputEnabled(pin, inputWasEnabled);
+}
+
+/*
+LogicCap (bounded non-interactive logic capture, hex)
+*/
+void UtilityController::handleLogicCap(const TerminalCommand& cmd) {
+    uint32_t pinNumber = 0;
+    uint32_t samples = 256;
+    uint32_t delayUs = 100;
+    const auto args = argTransformer.splitArgs(cmd.getArgs());
+    if (!argTransformer.parseUnsigned(cmd.getSubcommand(), pinNumber, 0, 48) ||
+        args.size() > 2 ||
+        (!args.empty() && !argTransformer.parseUnsigned(args[0], samples, 1, 1024)) ||
+        (args.size() > 1 && !argTransformer.parseUnsigned(args[1], delayUs, 0, 10000))) {
+        terminalView.println("Usage: logiccap <gpio> [samples] [delay_us]");
+        terminalView.println("Error: gpio 0..48; samples 1..1024; delay_us 0..10000 (defaults 256, 100).");
+        return;
+    }
+    if ((samples - 1) * delayUs > 10000000) {
+        terminalView.println("Error: logiccap capture delay must not exceed 10000000 us.");
+        return;
+    }
+    const uint8_t pin = static_cast<uint8_t>(pinNumber);
+    if (!validateCapturePin(pin, "LogicCap")) return;
+
+    std::string hex;
+    hex.reserve((samples + 3) / 4);
+    const bool inputWasEnabled = pinService.setInputEnabled(pin, true);
+    const uint32_t startedUs = utilityService.nowUs();
+    uint8_t nib = 0;
+    int bit = 0;
+    for (uint16_t i = 0; i < samples; i++) {
+        if (pinService.read(pin)) nib = static_cast<uint8_t>((nib << 1) | 1);
+        else                      nib = static_cast<uint8_t>(nib << 1);
+        if (++bit == 4) {
+            hex += "0123456789ABCDEF"[nib];
+            nib = 0;
+            bit = 0;
+        }
+        if (i + 1 < samples) {
+            // Long captures must let the scheduler and watchdog run.
+            if (delayUs >= 1000) utilityService.sleepMs(delayUs / 1000);
+            if (delayUs % 1000 != 0) utilityService.sleepUs(delayUs % 1000);
+        }
+    }
+    const uint32_t elapsedUs = utilityService.nowUs() - startedUs;
+    pinService.setInputEnabled(pin, inputWasEnabled);
+    if (bit != 0) hex += "0123456789ABCDEF"[nib << (4 - bit)];
+
+    terminalView.println("LogicCap: " + std::to_string(samples) + " samples: " + hex);
+    terminalView.println("LogicCap timing: software polling, requested delay_us=" + std::to_string(delayUs) +
+                         ", elapsed_us=" + std::to_string(elapsedUs) +
+                         "; MSB first, final nibble zero-padded. Timing includes software overhead.");
 }
 
 /*
@@ -769,4 +870,18 @@ Profile
 */
 void UtilityController::handleProfile() {
     profileShell.run();
+}
+
+// Bounded captures only observe inputs. Never detach a peripheral or change pulls.
+bool UtilityController::validateCapturePin(uint8_t pin, const char* command) {
+    const std::string prefix = std::string(command) + ": ";
+    if (pin > 48 || (pin >= 22 && pin <= 25) || state.isPinProtected(pin)) {
+        terminalView.println(prefix + "This GPIO is protected or reserved.");
+        return false;
+    }
+    if (!pinService.isInputMode(pin)) {
+        terminalView.println(prefix + "GPIO is not an input.");
+        return false;
+    }
+    return true;
 }

@@ -54,6 +54,12 @@ void UsbAdapterShell::run() {
         rebootBpio2();
         return;
     }
+#if CONFIG_IDF_TARGET_ESP32S3
+    if (choice == 8) {
+        rebootSdrCdc();
+        return;
+    }
+#endif
     
     terminalView.println("Exiting USB adapters...\n");
 }
@@ -355,7 +361,8 @@ void UsbAdapterShell::rebootInfraredToy() {
 
     terminalView.println("\nUSB IR Toy / LIRC adapter GPIOs:");
     terminalView.println("This mode exposes IR TX/RX as an USB IR compatible CDC adapter.");
-    terminalView.println("Use it with LIRC irtoy, xmode2/mode2, or compatible IR tools.\n");
+    terminalView.println("Use it with LIRC irtoy, xmode2/mode2, or compatible IR tools.");
+    terminalView.println("Optional IR Lab USB extension is activated by a separate handshake.\n");
 
     uint8_t txPin = userInputManager.readValidatedPinNumber("IR TX GPIO", state.getInfraredTxPin(), forbidden);
     forbidden.push_back(txPin);
@@ -370,7 +377,21 @@ void UsbAdapterShell::rebootInfraredToy() {
     rebootIntoAdapter(
         "USB IR Toy / LIRC adapter",
         "The device will expose one CDC serial port for LIRC's irtoy driver.",
-        "Example: mode2 --driver=irtoy --device=/dev/ttyACM0"
+        "Example: mode2 --driver=irtoy --device=/dev/ttyACM0",
+        "infrared-lab"
+    );
+}
+
+void UsbAdapterShell::rebootSdrCdc() {
+    nvsService.open();
+    nvsService.saveOneShotBootMode(OneShotBootMode::SdrCdc);
+    nvsService.close();
+    rebootIntoAdapter(
+        "SDR Raw RF CDC",
+        "Experimental 2.2-2.8 GHz SDR",
+        "Use raw CDC at baud 115200 for scripting.",
+        "esp-sdr",
+        "Reset or press a device button to return to normal mode."
     );
 }
 
@@ -417,6 +438,7 @@ void UsbAdapterShell::rebootSubGhzRawCdc() {
     rebootIntoAdapter(
         "SubGHz Raw CDC CC1101 adapter",
         "The device will expose one CDC serial port with raw SubGHz ASCII commands.",
-        "Example: screen /dev/ttyACM0 38400"
+        "Example: screen /dev/ttyACM0 38400",
+        "subghz-lab"
     );
 }
