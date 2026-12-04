@@ -3,18 +3,18 @@
 static const char* const autoCompleteWords[] = {
 
     // --- General ---
-    "help","mode","man","system","logic","analogic","wizard", "hex", "profile",
+    "help","mode","man","system","logic","analogic","wizard", "wizreport", "logiccap", "hex", "profile",
     "alias", "listen", "sys", "delay", "delayms", "delayus", "repeat",
 
     // --- 1WIRE ---
-    "scan","ping","sniff","read","write","temp","ibutton","eeprom","config",
+    "scan","ping","sniff","read","write","temp","ibutton","eeprom","config","xfer",
 
     // --- UART / HDUART ---
     "autobaud","bridge","at","spam","glitch","xmodem","swap", "emulator",
-    "trigger", "raw",
+    "trigger", "raw", "uread",
 
     // --- I2C ---
-    "discovery","identify","slave","dump","flood","health","monitor",
+    "discovery","identify","slave","dump","flood","health","monitor","freq","freqms",
     "recover","jam", "regs",
 
     // --- SPI ---
@@ -42,7 +42,7 @@ static const char* const autoCompleteWords[] = {
     // --- WIFI ---
     "connect","probe","deauth","disconnect","ap", "ap spam",
     "ssh","telnet","nc","nmap","modbus", "repeater", "extender",
-    "http","lookup","webui", "flood",
+    "http","lookup","webui", "flood", "hostname",
 
     // --- JTAG ---
     "scan swd","scan jtag","openocd",

@@ -12,6 +12,7 @@
 #include <Boards/StickS3/StickS3Board.h>
 #include <Boards/StampS3/StampS3Board.h>
 #include <Boards/S3DevKit/S3DevKitBoard.h>
+#include <Boards/UMProS3/UMProS3Board.h>
 #include <Boards/Common/Inputs/DefaultInput.h>
 #include <Boards/TDisplayS3/TDisplayS3Board.h>
 #include <Boards/WaveshareS3Geek/WaveshareS3GeekBoard.h>
@@ -28,6 +29,8 @@
 #include <Servers/WebSocketServer.h>
 #include <Servers/DnsServer.h>
 #include <Services/NvsService.h>
+#include <Services/WifiService.h>
+#include <Managers/BootMemoryManager.h>
 #include <Services/UtilityService.h>
 #include <Selectors/HorizontalSelector.h>
 #include <Configurators/TerminalTypeConfigurator.h>
@@ -94,6 +97,9 @@ the main loop through the ActionDispatcher.
 */
 
 void setup() {
+    // Restore the boot mode heap before board or service initialization
+    ESP_ERROR_CHECK(BootMemoryManager::initialize());
+
     #if defined(DEVICE_STICKS3)
         StickS3Board board;
         board.initialize();
@@ -148,6 +154,12 @@ void setup() {
         IDeviceView& deviceView = board.getDeviceView();
         IInput& deviceInput = board.getDeviceInput();
         IHostSerial& hostSerial = board.getHostSerial();
+    #elif defined(DEVICE_UMPROS3)
+        UMProS3Board board;
+        board.initialize();
+        IDeviceView& deviceView = board.getDeviceView();
+        IInput& deviceInput = board.getDeviceInput();
+        IHostSerial& hostSerial = board.getHostSerial();
     #elif defined(DEVICE_CUSTOM)
         CustomBoard board;
         board.initialize();
@@ -174,6 +186,9 @@ void setup() {
     LittleFsService littleFsService;
     UtilityService utilityService;
     GlobalState& state = GlobalState::getInstance();
+
+    // Apply the saved hostname before board Wi-Fi setup or provider constructionle workflo
+    WifiService::restoreStartupHostname(bootNvsService);
 
     // Select the terminal type
     HorizontalSelector selector(deviceView, deviceInput, utilityService);

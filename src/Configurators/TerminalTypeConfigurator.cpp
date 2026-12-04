@@ -15,7 +15,7 @@ TerminalTypeEnum TerminalTypeConfigurator::configure() {
 
     int selected = 2; // Serial
 
-    #if defined(DEVICE_M5STAMPS3) || defined(DEVICE_S3DEVKIT) || defined(DEVICE_CUSTOM)
+    #if defined(DEVICE_M5STAMPS3) || defined(DEVICE_S3DEVKIT) || defined(DEVICE_UMPROS3) || defined(DEVICE_CUSTOM)
         selected = selector.selectHeadless();
     #elif defined(DEVICE_TAB5)
         // Touch/keyboard menu. If left completely untouched for 30s it defaults

@@ -4,7 +4,7 @@
 // Base
 
 bool SubGhzService::configure(SPIClass& spi, uint8_t sck, uint8_t miso, uint8_t mosi, uint8_t ss,
-                              uint8_t gdo0, float mhz, int paDbm)
+                              uint8_t gdo0, float mhz, int paDbm, bool useCardputerAdvCap)
 {
     // Value assignment
     sck_ = sck; 
@@ -15,6 +15,14 @@ bool SubGhzService::configure(SPIClass& spi, uint8_t sck, uint8_t miso, uint8_t 
     mhz_ = mhz;
     paDbm_ = paDbm;
     ccMode_ = true;
+    rfSel_ = 0xFF; // Re-apply the RF path after each CC1101 initialization
+
+    #ifdef DEVICE_CARDPUTERADV
+    useCardputerAdvCap_ = useCardputerAdvCap;
+    #else
+    (void)useCardputerAdvCap;
+    useCardputerAdvCap_ = false;
+    #endif
 
     #ifdef DEVICE_TEMBEDS3CC1101
 
@@ -55,6 +63,7 @@ bool SubGhzService::configure(SPIClass& spi, uint8_t sck, uint8_t miso, uint8_t 
 
     ELECHOUSE_cc1101.setPA(paDbm_);
     ELECHOUSE_cc1101.SetRx(mhz_);
+    selectRfPathFor(mhz_);
 
     return isConfigured_;
 }
@@ -64,12 +73,7 @@ void SubGhzService::tune(float mhz)
     if (!isConfigured_) return;
     mhz_ = mhz;
     ELECHOUSE_cc1101.SetRx(mhz_);
-
-    #ifdef DEVICE_TEMBEDS3CC1101
-
     selectRfPathFor(mhz_);
-
-    #endif
 }
 
 int SubGhzService::measurePeakRssi(uint32_t holdMs)
@@ -142,8 +146,12 @@ bool IRAM_ATTR SubGhzService::on_rx_done(rmt_channel_handle_t,
                                         const rmt_rx_done_event_data_t* edata,
                                         void* user) {
     auto* self = static_cast<SubGhzService*>(user);
-    self->last_symbols_ = edata->num_symbols;
-    self->rx_done_ = true;
+    // The callback is invoked for *each* partial RMT buffer. Copy the symbols
+    // while the driver still owns a valid pointer: the same DMA buffer is reused.
+    // Only the final callback requires rmt_receive() to be re-armed.
+    self->pushRxSymbols(edata->received_symbols, edata->num_symbols,
+                        edata->flags.is_last != 0);
+    if (edata->flags.is_last) self->rx_rearm_needed_ = true;
     return false;
 }
 
@@ -198,12 +206,14 @@ bool SubGhzService::startRawSniffer(int pin) {
 
     // --- receive config
     rmt_receive_config_t rcfg{};
-    rcfg.signal_range_min_ns = 1'000;        // 1 us glitch filter
-    rcfg.signal_range_max_ns = 20'000'000;   // 20 ms max same-level
+    rcfg.signal_range_min_ns = kRxMinPulseNs;
+    rcfg.signal_range_max_ns = kRxFrameGapNs;
     rcfg.flags.en_partial_rx = 1;            // allow piece-by-piece for long streams
 
-    rx_done_ = false;
-    last_symbols_ = 0;
+    rx_rearm_needed_ = false;
+    rx_receive_failed_ = false;
+    rx_frame_overflow_ = false;
+    rx_frame_id_ = 0;
 
     err = rmt_receive(rx_chan_,
                       rx_buf_.data(),
@@ -253,11 +263,13 @@ void SubGhzService::stopRawSniffer() {
     }
 
     std::vector<rmt_symbol_word_t>().swap(rx_buf_);
-    std::vector<rmt_symbol_word_t>().swap(rx_ring_);
+    std::vector<RawRxItem>().swap(rx_ring_);
     rx_ring_head_ = 0;
     rx_ring_tail_ = 0;
-    rx_done_ = false;
-    last_symbols_ = 0;
+    rx_rearm_needed_ = false;
+    rx_receive_failed_ = false;
+    rx_frame_overflow_ = false;
+    rx_frame_id_ = 0;
 }
 
 std::vector<rmt_symbol_word_t> SubGhzService::readRawChunk() {
@@ -266,6 +278,21 @@ std::vector<rmt_symbol_word_t> SubGhzService::readRawChunk() {
     out.reserve(kRxChunkSymbols);
     (void)popRxSymbols(out, kRxChunkSymbols);
 
+    return out;
+}
+
+SubGhzService::RawRxBatch SubGhzService::readRawBatch() {
+    RawRxBatch out;
+    out.items.reserve(kRxChunkSymbols);
+    taskENTER_CRITICAL(&rx_ring_mux_);
+    const size_t cap = rx_ring_.size();
+    while (cap && out.items.size() < kRxChunkSymbols && rx_ring_tail_ != rx_ring_head_) {
+        out.items.push_back(rx_ring_[rx_ring_tail_]);
+        rx_ring_tail_ = (rx_ring_tail_ + 1) % cap;
+    }
+    out.receiveFailed = rx_receive_failed_;
+    rx_receive_failed_ = false;
+    taskEXIT_CRITICAL(&rx_ring_mux_);
     return out;
 }
 
@@ -368,20 +395,16 @@ void SubGhzService::rxTaskEntry(void* arg) {
 
 void SubGhzService::rxTaskLoop() {
     while (rx_task_running_) {
-        if (!rx_done_) {
+        if (!rx_rearm_needed_) {
             vTaskDelay(pdMS_TO_TICKS(1));
             continue;
         }
-
-        size_t n = (size_t)last_symbols_;
-        if (n > rx_buf_.size()) n = rx_buf_.size();
-        if (n > 0) {
-            pushRxSymbols(rx_buf_.data(), n);
+        rx_rearm_needed_ = false;
+        // Partial callbacks do NOT end a transaction. Only rearm on is_last.
+        if (!restartRxReceive()) {
+            rx_receive_failed_ = true;
+            break;
         }
-
-        rx_done_ = false;
-        last_symbols_ = 0;
-        (void)restartRxReceive();
     }
 }
 
@@ -389,8 +412,8 @@ bool SubGhzService::restartRxReceive() {
     if (!rx_chan_ || rx_buf_.empty()) return false;
 
     rmt_receive_config_t rcfg{};
-    rcfg.signal_range_min_ns = 1000;
-    rcfg.signal_range_max_ns = 20'000'000;
+    rcfg.signal_range_min_ns = kRxMinPulseNs;
+    rcfg.signal_range_max_ns = kRxFrameGapNs;
     rcfg.flags.en_partial_rx = 1;
 
     return rmt_receive(
@@ -401,36 +424,46 @@ bool SubGhzService::restartRxReceive() {
     ) == ESP_OK;
 }
 
-void SubGhzService::pushRxSymbols(const rmt_symbol_word_t* src, size_t count) {
-    if (src == nullptr || count == 0 || rx_ring_.empty()) return;
-
+void IRAM_ATTR SubGhzService::pushRxSymbols(const rmt_symbol_word_t* src, size_t count, bool isLast) {
+    if (rx_ring_.empty()) return;
     const size_t cap = rx_ring_.size();
-    taskENTER_CRITICAL(&rx_ring_mux_);
-    for (size_t i = 0; i < count; ++i) {
+    // Always insert an event for an empty final callback as well.
+    const size_t n = count ? count : (isLast ? 1 : 0);
+    portENTER_CRITICAL_ISR(&rx_ring_mux_);
+    for (size_t i = 0; i < n; ++i) {
+        RawRxItem entry{};
+        if (src && i < count) entry.symbol = src[i];
+        entry.frameId = rx_frame_id_;
+        if (isLast && i == n - 1) entry.flags |= 1;
         const size_t next = (rx_ring_head_ + 1) % cap;
         if (next == rx_ring_tail_) {
+            // Never silently overwrite samples: mark the whole current frame
+            // as corrupt, including its final event if earlier markers vanish.
             rx_ring_tail_ = (rx_ring_tail_ + 1) % cap;
+            rx_frame_overflow_ = true;
         }
-        rx_ring_[rx_ring_head_] = src[i];
+        if (rx_frame_overflow_) entry.flags |= 2;
+        rx_ring_[rx_ring_head_] = entry;
         rx_ring_head_ = next;
     }
-    taskEXIT_CRITICAL(&rx_ring_mux_);
+    if (isLast) {
+        ++rx_frame_id_;
+        rx_frame_overflow_ = false;
+    }
+    portEXIT_CRITICAL_ISR(&rx_ring_mux_);
 }
 
 size_t SubGhzService::popRxSymbols(std::vector<rmt_symbol_word_t>& out, size_t maxSymbols) {
     if (maxSymbols == 0 || rx_ring_.empty()) return 0;
-
     size_t moved = 0;
     const size_t cap = rx_ring_.size();
-
     taskENTER_CRITICAL(&rx_ring_mux_);
     while (moved < maxSymbols && rx_ring_tail_ != rx_ring_head_) {
-        out.push_back(rx_ring_[rx_ring_tail_]);
+        out.push_back(rx_ring_[rx_ring_tail_].symbol);
         rx_ring_tail_ = (rx_ring_tail_ + 1) % cap;
         ++moved;
     }
     taskEXIT_CRITICAL(&rx_ring_mux_);
-
     return moved;
 }
 
@@ -572,6 +605,8 @@ bool SubGhzService::applyScanProfile(float dataRateKbps,
     ELECHOUSE_cc1101.setLengthConfig(1);
     ELECHOUSE_cc1101.setPacketLength(0xFF);
     ELECHOUSE_cc1101.SetRx(mhz_);
+    // setCCMode() rewrites IOCFG2, which drives the Cap's RF_SW1 line.
+    selectRfPathFor(mhz_, true);
     return true;
 }
 
@@ -591,7 +626,7 @@ bool SubGhzService::applyDefaultProfile(float mhz) {
     ELECHOUSE_cc1101.setCrc(false);
     ELECHOUSE_cc1101.setCRC_AF(false);
     ELECHOUSE_cc1101.setAdrChk(0);
-
+    selectRfPathFor(mhz, true);
     return true;
 }
 
@@ -610,6 +645,7 @@ bool SubGhzService::applySniffProfile(float mhz) {
     ELECHOUSE_cc1101.setDcFilterOff(true);
     ELECHOUSE_cc1101.setPktFormat(3);    // *** ASYNCHRONOUS SERIAL MODE ***
     ELECHOUSE_cc1101.SetRx(mhz);
+    selectRfPathFor(mhz);
     return true;
 }
 
@@ -627,6 +663,7 @@ bool SubGhzService::applyRawSendProfile(float mhz) {
     ELECHOUSE_cc1101.setDcFilterOff(true);
     ELECHOUSE_cc1101.setPktFormat(3);    // ASYNC SERIAL MODE (GDO0 = data)
     ELECHOUSE_cc1101.SetTx();
+    selectRfPathFor(mhz);
     return true;
 }
 
@@ -634,6 +671,7 @@ bool SubGhzService::applyPresetByName(const std::string& name, float mhz) {
     if (!isConfigured_) return false;
     ELECHOUSE_cc1101.setSidle();
     ELECHOUSE_cc1101.setMHZ(mhz);
+    selectRfPathFor(mhz);
 
     // Default
     ELECHOUSE_cc1101.setWhiteData(0);
@@ -904,6 +942,7 @@ void SubGhzService::deinitRfModule() {
     
     // Return to RX mode on last configured frequency
     ELECHOUSE_cc1101.SetRx(mhz_);
+    selectRfPathFor(mhz_);
 }
 
 
@@ -948,11 +987,8 @@ void SubGhzService::initTembed() {
     delay(50);
 }
 
-void SubGhzService::selectRfPathFor(float mhz) {
-    if (rfSw0_ < 0 || rfSw1_ < 0) return;
-
-    // Map CC1101 antenna to bands
-
+void SubGhzService::selectRfPathFor(float mhz, bool force) {
+    // Match the CC1101's supported bands to the available matching networks.
     uint8_t sel; // 0=315, 1=868/915, 2=433
     if (mhz >= 300.0f && mhz <= 348.0f) {
         sel = 0; // 315
@@ -965,9 +1001,8 @@ void SubGhzService::selectRfPathFor(float mhz) {
         sel = 2;
     }
 
-    if (sel == rfSel_) return; // no change
-    rfSel_ = sel;
-
+    #ifdef DEVICE_TEMBEDS3CC1101
+    if (!force && sel == rfSel_) return;
     switch (sel) {
         case 0: // 315 MHz: SW1=1, SW0=0
             digitalWrite(rfSw1_, HIGH);
@@ -983,4 +1018,29 @@ void SubGhzService::selectRfPathFor(float mhz) {
             digitalWrite(rfSw0_, HIGH);
             break;
     }
+    rfSel_ = sel;
+    #elif defined(DEVICE_CARDPUTERADV)
+    // The official Cap's RF_SW0 is GPIO13; RF_SW1 is CC1101 GDO2.
+    // Other CC1101 modules must never have their antenna switch driven here.
+    if (!useCardputerAdvCap_) return;
+    if (!force && sel == rfSel_) return;
+
+    // Cap CC1101 schematic V0.3 board-level truth table:
+    //   315 MHz     -> RF_SW0=0, RF_SW1=1
+    //   433 MHz     -> RF_SW0=1, RF_SW1=0
+    //   868/915 MHz -> RF_SW0=1, RF_SW1=1
+    // Do not use 0/0: the BGS13SN8 defines that state as RF isolation.
+    const bool sw0 = (sel != 0); // 433 and 868/915 MHz
+    const bool sw1 = (sel != 2); // 315 and 868/915 MHz
+    constexpr uint8_t kRfSw0Pin = 13;
+    pinMode(kRfSw0Pin, OUTPUT);
+    digitalWrite(kRfSw0Pin, sw0 ? HIGH : LOW);
+
+    // IOCFG2=0x2F forces GDO2 LOW; 0x6F uses GDO2_INV to force HIGH.
+    ELECHOUSE_cc1101.SpiWriteReg(CC1101_IOCFG2, sw1 ? 0x6F : 0x2F);
+    rfSel_ = sel;
+    #else
+    (void)sel;
+    (void)force;
+    #endif
 }

@@ -115,6 +115,11 @@ void HelpShell::cmdGeneral() {
         "P                    - Enable pull-up",
         "p                    - Disable pull-up",
         "",
+#if defined(DEVICE_S3DEVKIT) && defined(LED_PIN) && LED_TYPE_RGB
+        "Board LED: off HIZ, blue I2C, green SPI,",
+        "  yellow UART/HDUART, cyan 1WIRE, white other",
+        "",
+#endif
         "Tip: use 'mode' (or 'm')."
     };
 
@@ -181,7 +186,8 @@ void HelpShell::cmdI2c() {
         "discovery            - Report on devices",
         "ping <addr>          - Check ACK",
         "identify <addr>      - Identify device",
-        "sniff                - View traffic",
+        "sniff [addr]         - View/filter traffic",
+        "freq                 - Measure SCL clock",
         "slave <addr>         - Emulate I2C device",
         "read <addr> [reg]    - Read register",
         "write <a> [r] [val]  - Write register",
@@ -354,7 +360,8 @@ void HelpShell::cmdWifi() {
         "http analyze <url>   - Get analysis report",
         "lookup mac|ip <addr> - Lookup MAC or IP address",
         "webui                - Show the web UI IP",
-        "reset                - Reset interface"
+        "reset                - Reset interface",
+        "hostname             - Set hostname"
     };
     printLines(lines, (int)(sizeof(lines) / sizeof(lines[0])));
 }
@@ -470,7 +477,7 @@ void HelpShell::cmdFm() {
         "trace [freq]         - Observe frequency signal",
         "waterfall            - Show frequency peaks",
         "broadcast            - Create FM station",
-        "reset                - Reset via pin", 
+        "reset                - Reset via pin",
         "config               - Configure Si4713 settings"
     };
     printLines(lines, (int)(sizeof(lines) / sizeof(lines[0])));

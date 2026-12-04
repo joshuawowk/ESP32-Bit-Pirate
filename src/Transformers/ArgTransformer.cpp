@@ -1,4 +1,30 @@
 #include "ArgTransformer.h"
+
+bool ArgTransformer::parseUnsigned(const std::string& input, uint32_t& output,
+                                   uint32_t minimum, uint32_t maximum) const {
+    size_t index = 0;
+    uint32_t base = 10;
+    if (input.size() >= 2 && input[0] == '0' &&
+        (input[1] == 'x' || input[1] == 'X')) {
+        index = 2;
+        base = 16;
+    }
+    if (index == input.size() || minimum > maximum) return false;
+    uint32_t value = 0;
+    for (; index < input.size(); ++index) {
+        const char c = input[index];
+        uint32_t digit;
+        if (c >= '0' && c <= '9') digit = c - '0';
+        else if (c >= 'a' && c <= 'f') digit = c - 'a' + 10;
+        else if (c >= 'A' && c <= 'F') digit = c - 'A' + 10;
+        else return false;
+        if (digit >= base || digit > maximum || value > (maximum - digit) / base) return false;
+        value = value * base + digit;
+    }
+    if (value < minimum) return false;
+    output = value;
+    return true;
+}
 #include <array>
 #include <cerrno>
 #include <climits>
@@ -306,6 +332,21 @@ bool ArgTransformer::isValidSignedNumber(const std::string& input) {
     for (size_t i = start; i < s.size(); ++i) {
         char c = s[i];
         if ((base == 10 && !isdigit(c)) || (base == 16 && !isxdigit(c))) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+bool ArgTransformer::isValidHostname(const std::string& input) {
+    // Arduino-ESP32 3.3.7 stores the default hostname in a 32-byte buffer,
+    // including the terminating NUL. Reject names that would be truncated.
+    if (input.empty() || input.size() > 31 || input.front() == '-' || input.back() == '-') return false;
+
+    for (unsigned char c : input) {
+        if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+              (c >= '0' && c <= '9') || c == '-')) {
             return false;
         }
     }
